@@ -12,7 +12,7 @@ export class ApiError extends Error {
   }
 }
 
-async function getAuthHeaders(forceRefresh = false, includeJsonContentType = false): Promise<Record<string, string>> {
+async function getAuthHeaders(forceRefresh = false): Promise<Record<string, string>> {
   const user = auth.currentUser;
   if (!user) {
     throw new ApiError('Authentication required.', 401, 'AUTH_MISSING_USER');
@@ -20,37 +20,18 @@ async function getAuthHeaders(forceRefresh = false, includeJsonContentType = fal
   const token = await user.getIdToken(forceRefresh);
   return {
     Authorization: `Bearer ${token}`,
-    ...(includeJsonContentType ? { 'Content-Type': 'application/json' } : {}),
+    'Content-Type': 'application/json',
   };
 }
 
 async function fetchWithTokenRetry(input: string, init: RequestInit): Promise<Response> {
-  const hasBody = init.body !== undefined && init.body !== null;
-  const headers = await getAuthHeaders(false, hasBody);
+  const headers = await getAuthHeaders(false);
   let resp = await fetch(input, { ...init, headers: { ...headers, ...(init.headers || {}) } });
   if (resp.status === 401 && auth.currentUser) {
-    const freshHeaders = await getAuthHeaders(true, hasBody);
+    const freshHeaders = await getAuthHeaders(true);
     resp = await fetch(input, { ...init, headers: { ...freshHeaders, ...(init.headers || {}) } });
   }
   return resp;
-}
-
-async function readJsonResponse<T extends Record<string, unknown>>(resp: Response): Promise<T> {
-  const contentType = resp.headers.get('content-type') || '';
-  if (contentType.includes('application/json')) {
-    try {
-      return (await resp.clone().json()) as T;
-    } catch {
-      // Fall through to a useful status-based error rather than exposing a JSON parse exception.
-    }
-  }
-  const raw = await resp.text().catch(() => '');
-  let message = raw.trim();
-  if (message.startsWith('<')) message = 'The server returned an HTML error page instead of JSON.';
-  return {
-    error: message || `The server returned an unexpected response (HTTP ${resp.status}).`,
-    code: 'API_UNEXPECTED_RESPONSE',
-  } as unknown as T;
 }
 
 export async function validateFileOnServer(params: {
@@ -63,12 +44,12 @@ export async function validateFileOnServer(params: {
     method: 'POST',
     body: JSON.stringify(params),
   });
-  const data = await readJsonResponse<{
+  const data = (await resp.json()) as {
     valid?: boolean;
     safeFileName?: string;
     error?: string;
     code?: string;
-  }>(resp);
+  };
   if (!resp.ok || !data.valid) {
     throw new ApiError(data.error || 'Server rejected file validation.', resp.status, data.code);
   }
@@ -97,7 +78,7 @@ export async function listDocumentAttachmentsViaServer(docId: string): Promise<{
   const resp = await fetchWithTokenRetry(`/api/documents/${encodeURIComponent(docId)}/attachments`, {
     method: 'GET',
   });
-  const data = await readJsonResponse<{
+  const data = (await resp.json()) as {
     role?: 'owner' | 'editor' | 'viewer';
     attachments?: Array<{
       id: string;
@@ -114,7 +95,7 @@ export async function listDocumentAttachmentsViaServer(docId: string): Promise<{
     }>;
     error?: string;
     code?: string;
-  }>(resp);
+  };
   if (!resp.ok) {
     throw new ApiError(data.error || 'Failed to load attachments.', resp.status, data.code);
   }
@@ -136,13 +117,13 @@ export async function verifyDocumentAttachmentAccessViaServer(
     `/api/documents/${encodeURIComponent(docId)}/attachments/${encodeURIComponent(attachmentId)}`,
     { method: 'GET' }
   );
-  const data = await readJsonResponse<{
+  const data = (await resp.json()) as {
     role?: 'owner' | 'editor' | 'viewer';
     canDelete?: boolean;
     attachment?: { downloadUrl?: string };
     error?: string;
     code?: string;
-  }>(resp);
+  };
   if (!resp.ok || !data.attachment?.downloadUrl) {
     throw new ApiError(
       data.error || 'You do not have permission to access this attachment.',
@@ -165,11 +146,11 @@ export async function deleteDocumentAttachmentViaServer(
     `/api/documents/${encodeURIComponent(docId)}/attachments/${encodeURIComponent(attachmentId)}`,
     { method: 'DELETE' }
   );
-  const data = await readJsonResponse<{
+  const data = (await resp.json()) as {
     deleted?: boolean;
     error?: string;
     code?: string;
-  }>(resp);
+  };
   if (!resp.ok || !data.deleted) {
     throw new ApiError(data.error || 'Failed to delete attachment.', resp.status, data.code);
   }
@@ -197,7 +178,7 @@ export async function fetchAttachmentBlobViaServer(params: {
     let errorMsg = 'You do not have permission to access this file.';
     let code: string | undefined;
     try {
-      const json = await readJsonResponse<{ error?: string; code?: string }>(resp);
+      const json = (await resp.json()) as { error?: string; code?: string };
       if (json.error) errorMsg = json.error;
       code = json.code;
     } catch {
@@ -219,13 +200,13 @@ export async function saveDocumentViaServer(
     method: 'PATCH',
     body: JSON.stringify(payload),
   });
-  const data = await readJsonResponse<{
+  const data = (await resp.json()) as {
     saved?: boolean;
     wordCount?: number;
     plainTextExcerpt?: string;
     error?: string;
     code?: string;
-  }>(resp);
+  };
   if (!resp.ok) {
     throw new ApiError(data.error || 'Failed to save document.', resp.status, data.code);
   }
@@ -240,12 +221,12 @@ export async function exportDocumentHtml(docId: string): Promise<{ fileName: str
   const resp = await fetchWithTokenRetry(`/api/documents/${encodeURIComponent(docId)}/export`, {
     method: 'POST',
   });
-  const data = await readJsonResponse<{
+  const data = (await resp.json()) as {
     fileName?: string;
     html?: string;
     error?: string;
     code?: string;
-  }>(resp);
+  };
   if (!resp.ok || !data.html) {
     throw new ApiError(data.error || 'Failed to export document.', resp.status, data.code);
   }

@@ -249,19 +249,17 @@ export async function uploadAttachment(params: {
 
   try {
     await batch.commit();
+    const saved = await getDoc(personalRef);
+    return saved.data() as FileAttachment;
   } catch (error) {
-    // The metadata write did not commit, so remove the uploaded object to avoid an orphan.
+    // Cleanup orphaned Storage object if Firestore metadata save failed
     try {
       await deleteObject(storageRef);
     } catch {
-      // Cleanup is best-effort; preserve the original Firestore error for the caller.
+      // Ignore cleanup failure
     }
     handleFirestoreError(error, OperationType.CREATE, `attachments/${fileId}`);
   }
-
-  // Do not perform a second Firestore read after a successful commit. A transient read denial
-  // used to report the upload as failed (and could leave metadata behind after storage cleanup).
-  return { ...payload, createdAt: Timestamp.now() } as FileAttachment;
 }
 
 export async function deleteAttachment(attachment: FileAttachment): Promise<void> {

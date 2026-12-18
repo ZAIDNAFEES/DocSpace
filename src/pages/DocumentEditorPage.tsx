@@ -155,10 +155,7 @@ export function DocumentEditorPage() {
 
   const canEdit = role === 'owner' || role === 'editor';
   const effectiveEditable = canEdit && !readingMode;
-  // Derive ownership from the loaded canonical document as well as the resolved access role.
-  // This avoids hiding the Share action during a transient role-state mismatch; Firestore rules
-  // and the server remain the authority for every sharing mutation.
-  const isOwner = role === 'owner' || Boolean(documentData && user && documentData.ownerId === user.uid);
+  const isOwner = role === 'owner';
 
   useEffect(() => {
     if (!moreMenuOpen) return;
@@ -957,9 +954,7 @@ export function DocumentEditorPage() {
             <button
               type="button"
               onClick={() => setShareOpen(true)}
-              className="relative z-[31] min-h-[40px] sm:min-h-0 min-w-[72px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-white bg-[#356AE6] hover:bg-[#2957C8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#356AE6] focus-visible:ring-offset-2 rounded-lg shadow-sm transition-colors whitespace-nowrap shrink-0"
-              aria-label={`Share ${documentData?.title || 'document'}`}
-              title="Manage sharing and permissions"
+              className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-medium text-white bg-[#356AE6] hover:bg-[#2957C8] rounded-lg shadow-2xs transition-colors whitespace-nowrap"
             >
               <Share2 className="w-3.5 h-3.5" />
               Share
