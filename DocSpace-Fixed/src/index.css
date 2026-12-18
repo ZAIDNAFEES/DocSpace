@@ -1,0 +1,323 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --bg-canvas: #F8F9FB;
+    --text-primary: #20242C;
+    --accent-primary: #356AE6;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  body {
+    overflow-x: clip;
+    overscroll-behavior-y: contain;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+
+  button, a, select, input, textarea {
+    touch-action: manipulation;
+  }
+}
+
+/* Visually hide scrollbars while keeping touch/wheel/keyboard scrolling active */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Apply hidden scrollbar aesthetics across internal scrollable containers */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Lightweight SaaS modal & menu settling transition */
+@keyframes docspaceFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes docspaceSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-docspace-in {
+  animation: docspaceFadeIn 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-docspace-sheet {
+  animation: docspaceSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (min-width: 640px) {
+  .animate-docspace-sheet {
+    animation: docspaceFadeIn 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-docspace-in,
+  .animate-docspace-sheet {
+    animation: none;
+  }
+}
+
+/* Paper-like document surface shadow */
+.docspace-paper {
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 6px 20px rgba(16, 24, 40, 0.03);
+}
+
+/* Tiptap Rich-Text Editor Document Canvas Styling */
+.docspace-editor .ProseMirror {
+  outline: none;
+  min-height: 380px;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.75;
+  color: #20242C;
+  max-width: 68ch;
+  margin-left: auto;
+  margin-right: auto;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+@media (min-width: 640px) {
+  .docspace-editor .ProseMirror {
+    min-height: 620px;
+    font-size: 15.5px;
+  }
+}
+
+.docspace-editor-wide .ProseMirror {
+  max-width: 84ch;
+}
+
+.docspace-editor .ProseMirror > * + * {
+  margin-top: 0.78em;
+}
+
+.docspace-editor .ProseMirror h1 {
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1.24;
+  letter-spacing: -0.025em;
+  color: #111318;
+  margin-top: 1.35em;
+  margin-bottom: 0.45em;
+}
+
+@media (min-width: 640px) {
+  .docspace-editor .ProseMirror h1 {
+    font-size: 1.95rem;
+  }
+}
+
+.docspace-editor .ProseMirror h1:first-child {
+  margin-top: 0;
+}
+
+.docspace-editor .ProseMirror h2 {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: #20242C;
+  margin-top: 1.25em;
+  margin-bottom: 0.4em;
+}
+
+@media (min-width: 640px) {
+  .docspace-editor .ProseMirror h2 {
+    font-size: 1.4rem;
+  }
+}
+
+.docspace-editor .ProseMirror h3 {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1.38;
+  color: #2B303B;
+  margin-top: 1.1em;
+  margin-bottom: 0.3em;
+}
+
+.docspace-editor .ProseMirror p {
+  margin-top: 0.6em;
+  margin-bottom: 0.6em;
+}
+
+.docspace-editor .ProseMirror ul {
+  list-style-type: disc;
+  padding-left: 1.4rem;
+  margin: 0.65em 0;
+}
+
+.docspace-editor .ProseMirror ol {
+  list-style-type: decimal;
+  padding-left: 1.4rem;
+  margin: 0.65em 0;
+}
+
+.docspace-editor .ProseMirror li {
+  margin: 0.28em 0;
+}
+
+.docspace-editor .ProseMirror li p {
+  margin: 0;
+}
+
+.docspace-editor .ProseMirror blockquote {
+  border-left: 2px solid #D0D5DD;
+  padding-left: 1rem;
+  color: #475467;
+  font-style: italic;
+  margin: 1em 0;
+}
+
+.docspace-editor .ProseMirror pre {
+  background-color: #F4F6F8;
+  border: 1px solid #E4E7EC;
+  border-radius: 8px;
+  padding: 0.9rem 1.1rem;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.docspace-editor .ProseMirror code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  background-color: #F2F4F7;
+  padding: 0.15em 0.35em;
+  border-radius: 4px;
+}
+
+.docspace-editor .ProseMirror pre code {
+  background: none;
+  padding: 0;
+}
+
+.docspace-editor .ProseMirror a {
+  color: #356AE6;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.docspace-editor .ProseMirror a:hover {
+  color: #2957C8;
+}
+
+.docspace-editor .ProseMirror hr {
+  border: none;
+  border-top: 1px solid #E4E7EC;
+  margin: 1.5rem 0;
+}
+
+.docspace-editor .ProseMirror mark {
+  border-radius: 3px;
+  padding: 0.05em 0.15em;
+}
+
+.docspace-editor .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: #98A2B3;
+  pointer-events: none;
+  height: 0;
+}
+
+@media print {
+  @page {
+    margin: 18mm;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    overflow: visible !important;
+  }
+
+  .docspace-no-print {
+    display: none !important;
+  }
+
+  .docspace-print-canvas {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .docspace-paper {
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .docspace-editor .ProseMirror {
+    min-height: 0 !important;
+    max-width: 100% !important;
+  }
+}

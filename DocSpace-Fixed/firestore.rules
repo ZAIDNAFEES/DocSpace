@@ -1,0 +1,422 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything unless explicitly matched and permitted
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Primitives & Helper Functions
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isDocOwner(docId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/documents/$(docId)) &&
+        get(/databases/$(database)/documents/documents/$(docId)).data.ownerId == request.auth.uid;
+    }
+
+    function hasCollaboratorDoc(docId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/documents/$(docId)/collaborators/$(request.auth.uid));
+    }
+
+    function isDocEditor(docId) {
+      return hasCollaboratorDoc(docId) &&
+        get(/databases/$(database)/documents/documents/$(docId)/collaborators/$(request.auth.uid)).data.role == 'editor';
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isNonEmptyString(data.email, 320) &&
+        isNonEmptyString(data.displayName, 100) &&
+        (!('photoURL' in data) || isBoundedString(data.photoURL, 1000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmailDirectory(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isNonEmptyString(data.displayName, 100) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDocument(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'ownerName', 'title', 'content',
+          'plainTextExcerpt', 'wordCount', 'shareLinkEnabled',
+          'shareLinkRole', 'shareToken', 'lastEditedBy',
+          'lastEditedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'ownerName', 'title', 'content',
+          'plainTextExcerpt', 'wordCount', 'shareLinkEnabled',
+          'shareLinkRole', 'shareToken', 'lastEditedBy',
+          'lastEditedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        isNonEmptyString(data.ownerName, 100) &&
+        isNonEmptyString(data.title, 200) &&
+        isBoundedString(data.content, 500000) &&
+        isBoundedString(data.plainTextExcerpt, 300) &&
+        (data.wordCount is int || data.wordCount is float) &&
+        data.wordCount >= 0 &&
+        data.wordCount <= 200000 &&
+        data.shareLinkEnabled is bool &&
+        data.shareLinkRole in ['viewer', 'editor'] &&
+        isBoundedString(data.shareToken, 64) &&
+        (!data.shareLinkEnabled || (data.shareToken.size() >= 24 && isValidId(data.shareToken))) &&
+        isValidId(data.lastEditedBy) &&
+        isNonEmptyString(data.lastEditedByName, 100) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCollaborator(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'addedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'addedBy', 'viaShareToken', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isNonEmptyString(data.displayName, 100) &&
+        (!('email' in data) || isBoundedString(data.email, 320)) &&
+        data.role in ['viewer', 'editor'] &&
+        isValidId(data.addedBy) &&
+        (!('viaShareToken' in data) || isBoundedString(data.viaShareToken, 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserShare(data) {
+      return data.keys().hasAll(['docId', 'ownerId', 'ownerName', 'title', 'role', 'updatedAt']) &&
+        data.keys().hasOnly(['docId', 'ownerId', 'ownerName', 'title', 'role', 'updatedAt']) &&
+        isValidId(data.docId) &&
+        isValidId(data.ownerId) &&
+        isNonEmptyString(data.ownerName, 100) &&
+        isNonEmptyString(data.title, 200) &&
+        data.role in ['viewer', 'editor'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidShareLink(data) {
+      return data.keys().hasAll(['token', 'docId', 'ownerId', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['token', 'docId', 'ownerId', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        isValidId(data.token) &&
+        data.token.size() >= 24 &&
+        data.token.size() <= 64 &&
+        isValidId(data.docId) &&
+        isValidId(data.ownerId) &&
+        data.role in ['viewer', 'editor'] &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentVersion(data) {
+      return data.keys().hasAll(['id', 'docId', 'title', 'content', 'wordCount', 'savedBy', 'savedByName', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'docId', 'title', 'content', 'wordCount', 'savedBy', 'savedByName', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.docId) &&
+        isNonEmptyString(data.title, 200) &&
+        isBoundedString(data.content, 500000) &&
+        (data.wordCount is int || data.wordCount is float) &&
+        data.wordCount >= 0 &&
+        data.wordCount <= 200000 &&
+        isValidId(data.savedBy) &&
+        isNonEmptyString(data.savedByName, 100) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAttachment(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'ownerName', 'docId', 'docTitle',
+          'fileName', 'fileSize', 'mimeType', 'storagePath',
+          'downloadUrl', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'ownerName', 'docId', 'docTitle',
+          'fileName', 'fileSize', 'mimeType', 'storagePath',
+          'downloadUrl', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        isNonEmptyString(data.ownerName, 100) &&
+        isValidId(data.docId) &&
+        isBoundedString(data.docTitle, 200) &&
+        isNonEmptyString(data.fileName, 255) &&
+        data.fileSize is int &&
+        data.fileSize > 0 &&
+        data.fileSize <= 10485760 &&
+        data.mimeType in [
+          'application/pdf',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'text/plain',
+          'image/png',
+          'image/jpeg',
+          'image/webp',
+          'image/gif'
+        ] &&
+        isNonEmptyString(data.storagePath, 500) &&
+        data.storagePath.matches('^users/[a-zA-Z0-9_\\-]+/files/.*') &&
+        isNonEmptyString(data.downloadUrl, 2000) &&
+        data.downloadUrl.matches('^https?://.*') &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // 1. Private User Profiles (PII strictly restricted to owner)
+    match /users/{userId} {
+      allow list: if false;
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 2. Hashed Email Directory (No PII stored; exact get only)
+    match /emailDirectory/{emailHash} {
+      allow list: if false;
+      allow get: if isSignedIn() && isValidId(emailHash) && emailHash.size() == 64;
+      allow create: if isSignedIn() && isValidId(emailHash) && emailHash.size() == 64 &&
+        isValidEmailDirectory(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        request.auth.token.email != null &&
+        hashing.sha256(request.auth.token.email.lower().utf8()).toHexString().lower() == emailHash;
+      allow update: if isSignedIn() && isValidId(emailHash) && emailHash.size() == 64 &&
+        isValidEmailDirectory(incoming()) &&
+        existing().uid == request.auth.uid &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 3. Top-Level Documents & Subcollections
+    match /documents/{docId} {
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(docId) && (
+        existing().ownerId == request.auth.uid || hasCollaboratorDoc(docId)
+      );
+      allow create: if isSignedIn() && isValidId(docId) &&
+        isValidDocument(incoming()) &&
+        incoming().id == docId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().lastEditedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(docId) &&
+        isValidDocument(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().lastEditedBy == request.auth.uid && (
+          // Tier 1: Owner updates content or sharing configuration
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'content', 'plainTextExcerpt', 'wordCount',
+              'shareLinkEnabled', 'shareLinkRole', 'shareToken',
+              'lastEditedBy', 'lastEditedByName', 'updatedAt'
+            ])
+          ) ||
+          // Tier 2: Editor collaborator updates document content only
+          (
+            isDocEditor(docId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'content', 'plainTextExcerpt', 'wordCount',
+              'lastEditedBy', 'lastEditedByName', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(docId) && existing().ownerId == request.auth.uid;
+
+      // 3a. Collaborators Subcollection (Master RBAC Source of Truth)
+      match /collaborators/{collabUid} {
+        allow list: if isSignedIn() && isValidId(docId) && isDocOwner(docId);
+        allow get: if isSignedIn() && isValidId(docId) && isValidId(collabUid) && (
+          request.auth.uid == collabUid || isDocOwner(docId)
+        );
+        allow create: if isSignedIn() && isValidId(docId) && isValidId(collabUid) &&
+          isValidCollaborator(incoming()) &&
+          incoming().uid == collabUid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            // Action: Owner invites collaborator directly
+            (
+              isDocOwner(docId) &&
+              incoming().addedBy == request.auth.uid
+            ) ||
+            // Action: Signed-in user redeems active share link token
+            (
+              request.auth.uid == collabUid &&
+              incoming().addedBy == collabUid &&
+              'viaShareToken' in incoming() &&
+              isValidId(incoming().viaShareToken) &&
+              incoming().viaShareToken.size() >= 24 &&
+              exists(/databases/$(database)/documents/shareLinks/$(incoming().viaShareToken)) &&
+              get(/databases/$(database)/documents/shareLinks/$(incoming().viaShareToken)).data.active == true &&
+              get(/databases/$(database)/documents/shareLinks/$(incoming().viaShareToken)).data.docId == docId &&
+              incoming().role == get(/databases/$(database)/documents/shareLinks/$(incoming().viaShareToken)).data.role
+            )
+          );
+        allow update: if isSignedIn() && isValidId(docId) && isValidId(collabUid) &&
+          isValidCollaborator(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            // Action: Owner updates collaborator role
+            (
+              isDocOwner(docId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+            ) ||
+            // Action: User re-redeems share link token
+            (
+              request.auth.uid == collabUid &&
+              'viaShareToken' in incoming() &&
+              isValidId(incoming().viaShareToken) &&
+              incoming().viaShareToken.size() >= 24 &&
+              exists(/databases/$(database)/documents/shareLinks/$(incoming().viaShareToken)) &&
+              get(/databases/$(database)/documents/shareLinks/$(incoming().viaShareToken)).data.active == true &&
+              get(/databases/$(database)/documents/shareLinks/$(incoming().viaShareToken)).data.docId == docId &&
+              incoming().role == get(/databases/$(database)/documents/shareLinks/$(incoming().viaShareToken)).data.role &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'viaShareToken', 'displayName', 'updatedAt'])
+            )
+          );
+        allow delete: if isSignedIn() && isValidId(docId) && isValidId(collabUid) && (
+          isDocOwner(docId) || request.auth.uid == collabUid
+        );
+      }
+
+      // 3b. Document Versions Subcollection
+      match /versions/{versionId} {
+        allow list: if isSignedIn() && isValidId(docId) && (isDocOwner(docId) || hasCollaboratorDoc(docId));
+        allow get: if isSignedIn() && isValidId(docId) && isValidId(versionId) && (isDocOwner(docId) || hasCollaboratorDoc(docId));
+        allow create: if isSignedIn() && isValidId(docId) && isValidId(versionId) &&
+          isValidDocumentVersion(incoming()) &&
+          incoming().id == versionId &&
+          incoming().docId == docId &&
+          incoming().savedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (isDocOwner(docId) || isDocEditor(docId));
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(docId) && isValidId(versionId) && isDocOwner(docId);
+      }
+
+      // 3c. Document-Scoped Attachments Subcollection
+      match /attachments/{attachmentId} {
+        allow list: if isSignedIn() && isValidId(docId) && (isDocOwner(docId) || hasCollaboratorDoc(docId));
+        allow get: if isSignedIn() && isValidId(docId) && isValidId(attachmentId) && (isDocOwner(docId) || hasCollaboratorDoc(docId));
+        allow create: if isSignedIn() && isValidId(docId) && isValidId(attachmentId) &&
+          isValidAttachment(incoming()) &&
+          incoming().id == attachmentId &&
+          incoming().docId == docId &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (isDocOwner(docId) || isDocEditor(docId));
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(docId) && isValidId(attachmentId) && (
+          isDocOwner(docId) || (isDocEditor(docId) && existing().ownerId == request.auth.uid)
+        );
+      }
+    }
+
+    // 4. Shared Documents Index per User (Synchronized atomically with collaborators)
+    match /userShares/{targetUid}/docs/{docId} {
+      allow list: if isSignedIn() && isValidId(targetUid) && request.auth.uid == targetUid;
+      allow get: if isSignedIn() && isValidId(targetUid) && isValidId(docId) && request.auth.uid == targetUid;
+      allow create, update: if isSignedIn() && isValidId(targetUid) && isValidId(docId) &&
+        isValidUserShare(incoming()) &&
+        incoming().docId == docId &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/documents/$(docId)) &&
+        get(/databases/$(database)/documents/documents/$(docId)).data.ownerId == incoming().ownerId &&
+        existsAfter(/databases/$(database)/documents/documents/$(docId)/collaborators/$(targetUid)) &&
+        getAfter(/databases/$(database)/documents/documents/$(docId)/collaborators/$(targetUid)).data.role == incoming().role &&
+        (isDocOwner(docId) || request.auth.uid == targetUid);
+      allow delete: if isSignedIn() && isValidId(targetUid) && isValidId(docId) && (
+        request.auth.uid == targetUid || isDocOwner(docId)
+      );
+    }
+
+    // 5. Shareable Link Tokens
+    match /shareLinks/{shareToken} {
+      allow list: if false;
+      allow get: if isSignedIn() && isValidId(shareToken) && shareToken.size() >= 24;
+      allow create: if isSignedIn() && isValidId(shareToken) && shareToken.size() >= 24 &&
+        isValidShareLink(incoming()) &&
+        incoming().token == shareToken &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isDocOwner(incoming().docId);
+      allow update: if isSignedIn() && isValidId(shareToken) && shareToken.size() >= 24 &&
+        isValidShareLink(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().docId == existing().docId &&
+        incoming().token == existing().token &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'active', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(shareToken) && existing().ownerId == request.auth.uid;
+    }
+
+    // 6. User Personal File Library Metadata
+    match /attachments/{attachmentId} {
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(attachmentId) && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(attachmentId) &&
+        isValidAttachment(incoming()) &&
+        incoming().id == attachmentId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(attachmentId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}
